@@ -30,6 +30,16 @@ the private household remote. Personal checkouts remain independent.
   the actual commands in README.md; resolve app-specific commands when adopting
   this template rather than adding invented generic checks.
 
+## Testing changes
+
+Use the `home-apps-testing` skill to choose focused checks. Consult
+`.github/workflows/ci.yml` for the native platform, prover integration and
+Flatpak gates. For a Linux snapshot failure, run the test named in the log
+with the shared headless test runner described in the README. For a prover
+protocol change, run the matching real Isabelle or Lean job as well as the
+host's unit tests. After rebasing check the current head with
+`gh run list --commit "$(git rev-parse HEAD)"`.
+
 ## Publication and secrets
 
 - All current household apps publish to the private `home-apps` repository.

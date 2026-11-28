@@ -51,6 +51,8 @@ jobs:
           python3 scripts/test-release-policy.py
           python3 scripts/test-package-windows.py
           python3 scripts/test-package-macos.py
+      - name: Check verified download retries
+        run: python3 scripts/test-download-verified.py
       - name: Check the Flatpak test manifest can be prepared
         run: python3 scripts/prepare-ci-manifest.py
       - name: Test the session host
@@ -176,8 +178,10 @@ jobs:
           elan toolchain install leanprover/lean4:v4.19.0
       - name: Download and verify the official Isabelle2025 runtime
         run: |
-          curl --fail --location --retry 3 https://isabelle.in.tum.de/website-Isabelle2025/dist/Isabelle2025_linux.tar.gz -o "$RUNNER_TEMP/Isabelle2025_linux.tar.gz"
-          printf '%s  %s\n' 3d1d66de371823fe31aa8ae66638f73575bac244f00b31aee1dcb62f38147c56 "$RUNNER_TEMP/Isabelle2025_linux.tar.gz" | sha256sum --check
+          scripts/download-verified.sh \
+            https://isabelle.in.tum.de/website-Isabelle2025/dist/Isabelle2025_linux.tar.gz \
+            3d1d66de371823fe31aa8ae66638f73575bac244f00b31aee1dcb62f38147c56 \
+            "$RUNNER_TEMP/Isabelle2025_linux.tar.gz"
           tar -xzf "$RUNNER_TEMP/Isabelle2025_linux.tar.gz" -C "$RUNNER_TEMP"
           rm "$RUNNER_TEMP/Isabelle2025_linux.tar.gz"
       - name: Test Lean driver and host core on disposable projects

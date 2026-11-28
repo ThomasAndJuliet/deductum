@@ -236,6 +236,17 @@ python3 scripts/prepare-ci-manifest.py
 
 `scripts/test-ci-trust.py` needs PyYAML (`python3-yaml`).
 
+For a focused Linux snapshot check with the household fonts and icons, use
+the [household-test](https://github.com/ThomasAndJuliet/household-test) runner.
+It gives the test binary a private home, XDG directories and temporary state.
+For example, after building the test binary with
+`cargo test --locked --bin deductum --no-run`, run:
+
+```sh
+/path/to/household-test/scripts/test-environment -- /path/to/deductum-test-binary \
+  snapshot_cells::a_click_on_a_continuation_row_puts_the_caret_on_the_character_there
+```
+
 CI also validates the finished Flatpak with
 `python3 scripts/check-flatpak-catalog build-flatpak`, `desktop-file-validate`
 and `appstreamcli validate --no-net`; the guide gives the complete commands.
