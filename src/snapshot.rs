@@ -1314,7 +1314,7 @@ fn a_reference_window_shows_its_theory_and_moves_on_ctrl_click() {
     let doc = json!({"ok": true, "doc": {"path": "/isa/src/HOL/Lib.thy", "text": text, "revision": 0, "prover": null, "library": true}});
     let d = json!({"file": "/isa/src/HOL/Lib.thy", "line": 5, "name": "Lib.mirror"});
     let started = std::time::Instant::now();
-    let _ = app.on_reply("local".into(), Pending::RefRead(d, None, None), doc.clone());
+    let _ = app.on_reply("local".into(), Pending::RefRead { definition: d, target: None, origin: None, navigation: None }, doc.clone());
     eprintln!("a 9000-line theory read for its window in {:?}", started.elapsed());
     assert_eq!(app.references.len(), 1);
     let id = app.references[0].0;
@@ -1331,7 +1331,7 @@ fn a_reference_window_shows_its_theory_and_moves_on_ctrl_click() {
     let _ = app.ref_found(id, RefUse::Goto(false), info, None);
     let before = app.references[0].1.theory.highlight.0.generation;
     let d2 = json!({"file": "/isa/src/HOL/Lib.thy", "line": 3, "name": "Lib.tree"});
-    let _ = app.on_reply("local".into(), Pending::RefRead(d2, Some(id), None), doc.clone());
+    let _ = app.on_reply("local".into(), Pending::RefRead { definition: d2, target: Some(id), origin: None, navigation: None }, doc.clone());
     // (its editor keeps its highlighter while the number is the same: a new one, so the new
     // theory's colours, not the old one's)
     assert_ne!(app.references[0].1.theory.highlight.0.generation, before);
@@ -1341,7 +1341,7 @@ fn a_reference_window_shows_its_theory_and_moves_on_ctrl_click() {
     assert_eq!(r.back[0]["name"], "Lib.mirror");
     // Alt+click: another window
     let d3 = json!({"file": "/isa/src/HOL/Lib.thy", "line": 12, "name": "Lib.filler_1"});
-    let _ = app.on_reply("local".into(), Pending::RefRead(d3, None, None), doc);
+    let _ = app.on_reply("local".into(), Pending::RefRead { definition: d3, target: None, origin: None, navigation: None }, doc);
     assert_eq!(app.references.len(), 2);
     // Typing in it does nothing
     let before = app.references[0].1.theory.local.clone();
@@ -1674,7 +1674,7 @@ fn a_utp_reference_window_with_the_real_symbols() {
     }
     let doc = json!({"ok": true, "doc": {"path": "/isa/utp_rea_prog.thy", "text": text, "revision": 0, "prover": null, "library": true}});
     let d = json!({"file": "/isa/utp_rea_prog.thy", "line": 203, "name": "utp_rea_prog.lift_cond_srea_def"});
-    let _ = app.on_reply("local".into(), super::Pending::RefRead(d, None, None), doc);
+    let _ = app.on_reply("local".into(), super::Pending::RefRead { definition: d, target: None, origin: None, navigation: None }, doc);
     let (id, r) = (app.references[0].0, &app.references[0].1);
     let t = &r.theory;
     // the keyword `lemma` of `lemma unrest_lift_cond_srea`: classed as a keyword at its own characters
@@ -3405,7 +3405,7 @@ fn reference_navigation_discards_superseded_or_closed_chained_reads() {
     app.links[0].sender = Some(sender);
     let d = json!({"file": "/reference.thy", "line": 1, "offset": 0});
     let doc = json!({"ok": true, "doc": {"path": "/reference.thy", "text": "lemma one\nlemma two\n", "revision": 1, "prover": {}, "library": false}});
-    let _ = app.on_reply("local".into(), Pending::RefRead(d.clone(), None, None), doc.clone());
+    let _ = app.on_reply("local".into(), Pending::RefRead { definition: d.clone(), target: None, origin: None, navigation: None }, doc.clone());
     let id = app.references[0].0;
     let _ = app.ref_lookup(id, 0, RefUse::Goto(false));
     let old_info = app.next_id;

@@ -554,7 +554,12 @@ enum Pending {
     /// The definition at the caret, to go to (Ctrl+click), or to show in a window (Alt+click)
     Definition(bool, Navigation),
     /// A definition's theory, read for a window: a new one, or this one (Ctrl+click in it)
-    RefRead(Value, Option<cosmic::iced::window::Id>, Option<Navigation>),
+    RefRead {
+        definition: Value,
+        target: Option<cosmic::iced::window::Id>,
+        origin: Option<cosmic::iced::window::Id>,
+        navigation: Option<Navigation>,
+    },
     /// What the prover says about a place in a reference window's theory
     RefInfo(cosmic::iced::window::Id, RefUse, Navigation),
     /// A name in a reference window's library theory, looked up in the main theory's context
@@ -1671,7 +1676,7 @@ impl App {
         }
         let navigation = match &pending {
             Pending::Definition(_, nav) | Pending::RefInfo(_, _, nav) => Some(nav),
-            Pending::RefRead(_, _, nav) | Pending::Read(_, _, nav) => nav.as_ref(),
+            Pending::RefRead { navigation: nav, .. } | Pending::Read(_, _, nav) => nav.as_ref(),
             _ => None,
         };
         if navigation.is_some_and(|nav| !nav.current(self, &machine)) {
@@ -2061,7 +2066,7 @@ impl App {
                 }
                 if window {
                     if let Some(sid) = self.workspace.as_ref().map(|w| w.sid.clone()) {
-                        self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead(d, None, Some(nav)));
+                        self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead { definition: d, target: None, origin: self.core.main_window_id(), navigation: Some(nav) });
                     }
                     return Task::none();
                 }
@@ -2076,7 +2081,7 @@ impl App {
                 let place = json!({"path": d["file"], "start": d["offset"].as_u64().unwrap_or(0)});
                 return self.go_to_place_with_navigation(&place, Some(nav));
             }
-            Pending::RefRead(d, target, nav) => {
+            Pending::RefRead { definition: d, target, origin, navigation: nav } => {
                 let doc = &v["doc"];
                 let path = doc["path"].as_str().or(d["file"].as_str()).unwrap_or("").to_string();
                 let table = self.table(&machine);
@@ -2107,12 +2112,15 @@ impl App {
                     slot.back = back;
                     return Task::batch([self.set_window_title(title, id), Task::done(cosmic::Action::App(Message::RefScroll(id)))]);
                 }
-                let (id, open) = cosmic::iced::window::open(cosmic::iced::window::Settings {
-                    size: Size::new(820.0, 520.0),
-                    min_size: Some(Size::new(360.0, 200.0)),
-                    decorations: true,
-                    ..Default::default()
-                });
+                let (id, open) = cosmic::window_placement::open_alongside(
+                    cosmic::iced::window::Settings {
+                        size: Size::new(820.0, 520.0),
+                        min_size: Some(Size::new(360.0, 200.0)),
+                        decorations: true,
+                        ..Default::default()
+                    },
+                    origin,
+                );
                 self.references.push((id, r));
                 // (scrolled to the definition once the window has drawn)
                 let scroll = Task::perform(async { tokio::time::sleep(Duration::from_millis(150)).await }, move |_| cosmic::Action::App(Message::RefScroll(id)));
@@ -2994,7 +3002,7 @@ impl App {
                     }
                     None
                 };
-                self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead(d, target, nav));
+                self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead { definition: d, target, origin: Some(id), navigation: nav });
             }
         }
         Task::none()
@@ -4352,12 +4360,15 @@ impl App {
                     return Task::none();
                 }
                 let title = format!("Proof — {}", file_name(&t.path));
-                let (id, open) = cosmic::iced::window::open(cosmic::iced::window::Settings {
-                    size: Size::new(1000.0, 760.0),
-                    min_size: Some(Size::new(560.0, 360.0)),
-                    decorations: true,
-                    ..Default::default()
-                });
+                let (id, open) = cosmic::window_placement::open_alongside(
+                    cosmic::iced::window::Settings {
+                        size: Size::new(1000.0, 760.0),
+                        min_size: Some(Size::new(560.0, 360.0)),
+                        decorations: true,
+                        ..Default::default()
+                    },
+                    self.core.main_window_id(),
+                );
                 self.popout = Some(id);
                 return Task::batch([open.map(|_| cosmic::Action::None), self.set_window_title(title, id)]);
             }
@@ -4701,7 +4712,7 @@ impl App {
                 let Some(d) = self.references.iter_mut().find(|(w, _)| *w == id).and_then(|(_, r)| r.back.pop()) else { return Task::none() };
                 let Some(mut nav) = self.navigation(Some(id), true, true) else { return Task::none() };
                 nav.cursor = None;
-                self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead(d, Some(id), Some(nav)));
+                self.send(&machine, "read", json!({"session": sid, "path": d["file"], "peek": true}), Pending::RefRead { definition: d, target: Some(id), origin: Some(id), navigation: Some(nav) });
             }
             Message::RefAction(id, action) => {
                 // Read-only: the caret moves and text is selected and copied, nothing is typed
