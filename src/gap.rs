@@ -1022,13 +1022,17 @@ where
 /// A line with a heading at its left and controls at its right, in whichever of two forms fits:
 /// the heading as long as it is and the controls whole, if the two fit the width together; else
 /// the heading wrapping in the room left of the compact controls. What fits is the heading's actual
-/// width, so a long heading gives the controls their compact form before they would be cut off
+/// width, so a long heading gives the controls their compact form before they would be cut off.
+/// A status ([`HeadingLine::status`]) goes after the heading where there is room for it and is left
+/// out where there is not: it never changes the line's form or height
 pub struct HeadingLine<'a, Message, Theme, Renderer> {
-    /// The heading unwrapped, the whole controls, the heading that wraps, the compact controls
-    children: [Element<'a, Message, Theme, Renderer>; 4],
+    /// The heading unwrapped, the whole controls, the heading that wraps, the compact controls,
+    /// then the status, if there is one
+    children: Vec<Element<'a, Message, Theme, Renderer>>,
     spacing: f32,
-    /// Whether the whole form is shown, as last laid out
+    /// Whether the whole form is shown, and the status, as last laid out
     whole: bool,
+    status_fits: bool,
 }
 
 impl<'a, Message, Theme, Renderer> HeadingLine<'a, Message, Theme, Renderer> {
@@ -1039,11 +1043,22 @@ impl<'a, Message, Theme, Renderer> HeadingLine<'a, Message, Theme, Renderer> {
         compact: Element<'a, Message, Theme, Renderer>,
         spacing: f32,
     ) -> Self {
-        Self { children: [heading, controls, wrapping, compact], spacing, whole: true }
+        Self { children: vec![heading, controls, wrapping, compact], spacing, whole: true, status_fits: false }
     }
 
-    fn shown(&self) -> [bool; 4] {
-        [self.whole, self.whole, !self.whole, !self.whole]
+    /// A short status after the heading (no taller than the line), shown only where it fits
+    pub fn status(mut self, status: Option<Element<'a, Message, Theme, Renderer>>) -> Self {
+        self.children.truncate(4);
+        self.children.extend(status);
+        self
+    }
+
+    fn shown(&self) -> Vec<bool> {
+        let mut shown = vec![self.whole, self.whole, !self.whole, !self.whole];
+        if self.children.len() > 4 {
+            shown.push(self.status_fits);
+        }
+        shown
     }
 }
 
@@ -1066,8 +1081,11 @@ where
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
         let width = limits.max().width;
         let free = layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, limits.max().height));
-        let [heading, controls, wrapping, compact] = &mut self.children;
-        let [t0, t1, t2, t3] = &mut tree.children[..] else { return layout::Node::new(Size::ZERO) };
+        let (main, status) = self.children.split_at_mut(4);
+        let [heading, controls, wrapping, compact] = main else { return layout::Node::new(Size::ZERO) };
+        let split = tree.children.len().min(4);
+        let (main_trees, status_tree) = tree.children.split_at_mut(split);
+        let [t0, t1, t2, t3] = main_trees else { return layout::Node::new(Size::ZERO) };
         let heading = heading.as_widget_mut().layout(t0, renderer, &free);
         let controls = controls.as_widget_mut().layout(t1, renderer, &free);
         let compact = compact.as_widget_mut().layout(t3, renderer, &free);
@@ -1079,8 +1097,17 @@ where
         let (lh, rw, rh) = (left.size().height, right.size().width, right.size().height);
         let left = left.move_to((0.0, (height - lh) / 2.0));
         let right = right.move_to((width - rw, (height - rh) / 2.0));
+        let (lw, rx) = (left.size().width, width - rw);
         let [a, b] = others;
-        let nodes = if self.whole { vec![left, right, a, b] } else { vec![a, b, left, right] };
+        let mut nodes = if self.whole { vec![left, right, a, b] } else { vec![a, b, left, right] };
+        // (the status between the heading and the controls, if it fits there and in the height)
+        self.status_fits = false;
+        if let (Some(status), Some(status_tree)) = (status.first_mut(), status_tree.first_mut()) {
+            let node = status.as_widget_mut().layout(status_tree, renderer, &free);
+            let (sw, sh) = (node.size().width, node.size().height);
+            self.status_fits = lw + 2.0 * self.spacing + sw <= rx && sh <= height;
+            nodes.push(node.move_to((lw + self.spacing, (height - sh) / 2.0)));
+        }
         layout::Node::with_children(Size::new(width, height), nodes)
     }
 
@@ -1124,7 +1151,7 @@ where
     fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, operation: &mut dyn Operation) {
         let shown = self.shown();
         operation.traverse(&mut |operation| {
-            for (((child, tree), layout), shown) in self.children.iter_mut().zip(&mut tree.children).zip(layout.children()).zip(shown) {
+            for (((child, tree), layout), shown) in self.children.iter_mut().zip(&mut tree.children).zip(layout.children()).zip(shown.iter().copied()) {
                 if shown {
                     child.as_widget_mut().operate(tree, layout, renderer, operation);
                 }

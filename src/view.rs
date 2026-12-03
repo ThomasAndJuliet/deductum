@@ -3972,8 +3972,9 @@ fn state_body_of<'a>(ws: &'a Workspace, table: &dyn super::codec::Symbols, on: &
     let prev = super::goals::Goals::parse(&ws.goals_prev.messages);
     let before: Vec<String> = prev.subgoals.iter().map(|s| s.key()).collect();
     let now: Vec<String> = g.subgoals.iter().map(|s| s.key()).collect();
-    // (what the step changed only when the settings ask for it)
-    let compared = prev.count.is_some() && super::settings::show_changes();
+    // (what the step changed only when the settings ask for it, and of a goal and the goal before
+    // as asked together: not one refresh's goal against another's)
+    let compared = prev.count.is_some() && super::settings::show_changes() && ws.goals.shown_round == ws.goals_prev.shown_round;
     let solved = before.iter().filter(|k| !now.contains(k)).count();
     let added = now.iter().filter(|k| !before.contains(k)).count();
     let n = g.count.unwrap_or(0);
@@ -3997,9 +3998,6 @@ fn state_body_of<'a>(ws: &'a Workspace, table: &dyn super::codec::Symbols, on: &
     let heading_of = |width: Length| heading(width);
     let mut notes: Vec<String> = Vec::new();
     if have_parts {
-        if matches!(ws.goals.status.as_str(), "waiting" | "running") {
-            notes.push("updating…".to_string());
-        }
         if compared && (solved > 0 || added > 0) {
             let mut parts = Vec::new();
             if solved > 0 {
@@ -4022,7 +4020,15 @@ fn state_body_of<'a>(ws: &'a Workspace, table: &dyn super::codec::Symbols, on: &
     let compact = widget::container(goal_view_menu(ws)).id(test_panel_id("switches"));
     #[cfg(not(test))]
     let compact = goal_view_menu(ws);
-    let line: Element<'a, Message> = super::gap::HeadingLine::new(heading_of(Length::Shrink).into(), whole.into(), heading_of(Length::Shrink).into(), compact.into(), sp.space_s as f32).into();
+    // While the goal is asked again at the caret, the last one checked stays shown, said to be
+    // updating after the heading: a word on the heading's line, so that nothing moves
+    let updating = (have_parts && ws.goals_updating()).then(|| {
+        let status = widget::container(widget::text::caption("Updating…").class(muted()));
+        #[cfg(test)]
+        let status = status.id(test_panel_id("heading-status"));
+        Element::from(status)
+    });
+    let line: Element<'a, Message> = super::gap::HeadingLine::new(heading_of(Length::Shrink).into(), whole.into(), heading_of(Length::Shrink).into(), compact.into(), sp.space_s as f32).status(updating).into();
     let notes = (!notes.is_empty()).then(|| widget::container(widget::text::caption(notes.join(" · "))).width(Length::Fill));
     #[cfg(test)]
     let notes = notes.map(|n| n.id(test_panel_id("heading-notes")));
