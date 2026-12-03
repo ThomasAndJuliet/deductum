@@ -2625,7 +2625,11 @@ fn block_editor_in<'a>(ws: Option<&'a Workspace>, t: &'a Theory, window: bool, i
         .wrapping(super::wrap::WRAPPING)
         .on_action(Message::BlockAction)
         .key_binding(key_bindings(!t.completions.is_empty(), vim_mode, super::EditorTarget::Block))
-        .style(code_style())
+        .style(|theme: &cosmic::Theme, status| {
+            let mut style = code_style()(theme, status);
+            style.background = Color::TRANSPARENT.into();
+            style
+        })
         .highlight_with::<super::editor::Highlighter>(t.block_highlight.themed(), highlight_format);
     let lines = be.content.line_count();
     // (lines wrap at the cell's width, so what is level with a line is in rows; in the proof's own

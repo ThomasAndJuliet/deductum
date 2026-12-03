@@ -211,17 +211,14 @@ pub fn code_muted(theme: &cosmic::Theme) -> Color {
 /// Juliet 8 Nov; mockups/r2)
 const FADED: f32 = 0.35;
 
-/// The automatic highlight, the accent tint laid over what is beneath it, in a light theme and in
-/// a dark one ("contrast not being symmetric in light vs dark", Juliet 8 Nov, S3). The user's own
-/// selection stays `tint` (32 %), so over the band it is a step darker
-const BAND_LIGHT: f32 = 0.10;
-const BAND_DARK: f32 = 0.14;
+/// The construct's saturated green is composited over the page at 9 % in either theme.
+const BAND_LIGHT: f32 = 0.09;
+const BAND_DARK: f32 = 0.09;
 
-/// The colour that marks the construct the current goal is for: the accent at [`BAND_LIGHT`] or
-/// [`BAND_DARK`], translucent, to be laid over what is beneath it
+/// The translucent green marking the construct the current goal is for.
 pub fn band(theme: &cosmic::Theme) -> Color {
-    let a = accent(theme);
-    Color { a: if theme.cosmic().is_dark { BAND_DARK } else { BAND_LIGHT }, ..color(a) }
+    let green = if theme.cosmic().is_dark { Color::from_rgb8(0x20, 0xe2, 0x77) } else { Color::from_rgb8(0x00, 0x83, 0x3c) };
+    Color { a: if theme.cosmic().is_dark { BAND_DARK } else { BAND_LIGHT }, ..green }
 }
 
 /// The lightness and chroma of a selected cell's status colour in a dark theme, one pair for all
@@ -237,17 +234,15 @@ pub fn dark_status(source: Color) -> Color {
     color(household_tones::Oklch::new(DARK_STATUS_LIGHTNESS, DARK_STATUS_CHROMA, hue).to_srgb())
 }
 
-/// How strong COSMIC's grey hover wash is drawn on the caret's line in a dark theme: COSMIC's own
-/// 20 % is too faint over #1b1b1b (Tom, 8 Nov)
-const CARET_LINE_DARK: f32 = 0.35;
+/// A neutral caret surface, derived from the page so it follows custom themes.
+const CARET_LINE_DARK: f32 = 0.115;
 
-/// The wash on the caret's line: COSMIC's grey hover wash (`icon_button.hover`, #636363 at 20 %
-/// in the light theme), translucent, laid over the page or the construct's band; in a dark theme
-/// the same grey at [`CARET_LINE_DARK`]
+/// The opaque caret row replaces the construct background, beneath syntax and selection.
 pub fn caret_line(theme: &cosmic::Theme) -> Color {
     let c = theme.cosmic();
-    let hover: Color = c.icon_button.hover.into();
-    if c.is_dark { Color { a: CARET_LINE_DARK, ..hover } } else { hover }
+    let page: Color = c.bg_color().into();
+    let wash = if c.is_dark { Color { a: CARET_LINE_DARK, ..Color::WHITE } } else { Color { a: 0.08, ..Color::BLACK } };
+    over(wash, page)
 }
 
 /// `bright` at 35 % over `page`, opaque: a status colour faded
