@@ -488,6 +488,34 @@ impl StateRequest {
     }
 }
 
+/// Which goal query of a proof-state refresh: the goal at the caret, or the goal after the
+/// command before it (to say what the caret's command changed)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GoalSlot {
+    Current,
+    Previous,
+}
+
+/// Origin of a goal query's request: its slot, and the session and document it was asked in
+#[derive(Clone, Debug)]
+pub(crate) struct GoalRequest {
+    slot: GoalSlot,
+    session: String,
+    path: String,
+}
+
+impl GoalRequest {
+    /// Still its slot's latest request (`request`, the app's id of the request a reply is to), in
+    /// the document it was asked in: a superseded one's reply is not taken for the goal shown
+    fn is_current(&self, app: &App, machine: &str, request: Option<u64>) -> bool {
+        app.workspace.as_ref().is_some_and(|ws| {
+            ws.machine == machine && ws.sid == self.session
+                && ws.theory.as_ref().is_some_and(|t| t.path == self.path)
+                && request.is_some_and(|id| id == ws.goal_slot(self.slot).request)
+        })
+    }
+}
+
 /// Origin and ordering of an asynchronous navigation, including its chained read.
 #[derive(Clone, Debug)]
 struct Navigation {
@@ -538,6 +566,8 @@ enum Pending {
     Edit(String, String),
     State(StateRequest),
     Query(&'static str),
+    /// A goal query of a proof-state refresh ([`GoalRequest`])
+    Goal(GoalRequest),
     Fill,
     History(String),
     ListDir(u64, String),
@@ -601,6 +631,44 @@ pub struct QueryState {
     pub end: Option<usize>,
     pub revision: u64,
     pub error: Option<String>,
+    /// For the proof state's goal queries only ([`GoalSlot`]): the app's id of the
+    /// latest request, whose acknowledgement alone gives [`QueryState::id`], so that a superseded
+    /// request cannot adopt its query; the refresh (state generation) asked in, and the one whose
+    /// reply `messages` hold, so that only a goal and the goal before of one refresh are compared
+    pub request: u64,
+    pub round: u64,
+    pub shown_round: u64,
+    /// The goal before's reply, held until the goal of its refresh has come too, so that a new
+    /// "by this step" is never against an older goal (the goal itself is never held)
+    pub held: Option<Vec<Value>>,
+    /// Last visible comparison, measured while its replacement is pending.
+    pub comparison_footprint: Option<String>,
+    /// The cell (host offsets) the goal was asked in: shown only while the caret is in it
+    pub cell: Option<(usize, usize)>,
+}
+
+impl QueryState {
+    /// Waiting for its reply
+    pub fn pending(&self) -> bool {
+        matches!(self.status.as_str(), "waiting" | "running" | "starting")
+    }
+
+    /// Asked again in refresh `round`, in `cell`: what is shown stays until the reply, and events
+    /// of the query asked before are no longer this state's
+    pub fn ask(&mut self, round: u64, cell: Option<(usize, usize)>) {
+        self.id = None;
+        self.request = 0;
+        self.round = round;
+        self.cell = cell;
+        self.held = None;
+        self.error = None;
+        self.status = "waiting".into();
+    }
+
+    /// Nothing shown and nothing awaited: another theorem or document is at the caret
+    pub fn retire(&mut self) {
+        *self = QueryState { operation: self.operation, ..Default::default() };
+    }
 }
 
 /// A definition shown in its own window: its whole theory, read-only, at the definition
@@ -1751,6 +1819,14 @@ impl App {
                         q.error = Some(error);
                     }
                 }
+                Pending::Goal(request) => {
+                    if request.is_current(self, &machine, v["id"].as_u64())
+                        && let Some(ws) = &mut self.workspace
+                    {
+                        ws.goal_slot_mut(request.slot).error = Some(error);
+                        ws.goal_replied(request.slot, "failed".into(), Some(Vec::new()));
+                    }
+                }
                 Pending::Fill => {
                     if let Some(ws) = &mut self.workspace {
                         ws.fill.status = "failed".into();
@@ -1929,6 +2005,8 @@ impl App {
                         theory.cursor = cursor;
                         theory.replace_change(&rebased, &*table);
                     }
+                    // (another document's goals are not shown as this one's while its own come)
+                    let other = ws.theory.as_ref().is_none_or(|t| t.path != theory.path);
                     ws.theory = Some(theory);
                     recent::note(&ws.machine, &ws.sid, &path);
                     let goto = if ws.opening.as_deref() == Some(path.as_str()) {
@@ -1936,6 +2014,11 @@ impl App {
                         ws.pending_goto.take()
                     } else { None };
                     ws.output = None;
+                    let retired = if other { ws.retire_goals() } else { Vec::new() };
+                    for id in retired {
+                        self.send(&machine, "cancel_query", json!({"session": sid, "query": id}), Pending::Plain);
+                    }
+                    let Some(ws) = self.workspace.as_mut() else { return Task::none() };
                     ws.notes.clear();
                     let sid = ws.sid.clone();
                     if v["check_document"] == json!(true) {
@@ -2005,6 +2088,19 @@ impl App {
                         _ => &mut ws.find,
                     };
                     q.id = v["query"].as_str().map(str::to_string);
+                }
+            }
+            Pending::Goal(request) => {
+                let id = v["query"].as_str().map(str::to_string);
+                if request.is_current(self, &machine, v["id"].as_u64()) {
+                    if let Some(ws) = &mut self.workspace {
+                        ws.goal_slot_mut(request.slot).id = id;
+                    }
+                } else if let Some(id) = id {
+                    // A request since superseded, or of another document or session, is not
+                    // adopted (its events are not this goal's): it was asked before its id was
+                    // known to cancel it, so it is canceled now, in the session it was asked in
+                    self.send(&machine, "cancel_query", json!({"session": request.session, "query": id}), Pending::Plain);
                 }
             }
             Pending::Fill => {
@@ -2355,19 +2451,27 @@ impl App {
                 }
                 if let Some(ws) = &mut self.workspace {
                     let id = v["id"].as_str();
-                    for q in [&mut ws.tool_query, &mut ws.find, &mut ws.cex, &mut ws.goals, &mut ws.goals_prev] {
+                    let mut goal = None;
+                    for (q, slot) in [(&mut ws.tool_query, None), (&mut ws.find, None), (&mut ws.cex, None), (&mut ws.goals, Some(GoalSlot::Current)), (&mut ws.goals_prev, Some(GoalSlot::Previous))] {
                         if q.id.as_deref() == id && id.is_some() {
                             q.status = v["status"].as_str().unwrap_or("").to_string();
                             // The state keeps showing the last one until the new one is ready
-                            let pending = q.operation == "deductum_goals" && matches!(q.status.as_str(), "waiting" | "running");
-                            if !pending {
-                                q.messages = v["messages"].as_array().cloned().unwrap_or_default();
+                            // (and a canceled one leaves it)
+                            let pending = q.operation == "deductum_goals" && q.pending();
+                            let messages = v["messages"].as_array().cloned().unwrap_or_default();
+                            if q.operation != "deductum_goals" {
+                                q.messages = messages;
+                            } else if !pending && let Some(slot) = slot {
+                                goal = Some((slot, q.status.clone(), (q.status != "canceled").then_some(messages)));
                             }
                             q.replace = v["replace"].as_object().and_then(|r| Some((r["start"].as_u64()? as usize, r["end"].as_u64()? as usize)));
                             q.end = v["end"].as_u64().map(|e| e as usize);
                             q.revision = v["revision"].as_u64().unwrap_or(0);
                             q.error = v["error"].as_str().map(str::to_string);
                         }
+                    }
+                    if let Some((slot, status, messages)) = goal {
+                        ws.goal_replied(slot, status, messages);
                     }
                     ws.rebuild_views(&*table);
                 }
@@ -2654,16 +2758,37 @@ impl App {
     fn schedule_state_after(&mut self, delay: Duration) -> Task<Message> {
         // What the prover said for another cell (a tool's findings, the goal) is not shown in
         // this one while its own state comes
+        // (the command a declaration is to the prover can be wider than its cell: a Lean
+        // docstring is a cell of its own above it, and the space after it is the command's too.
+        // Overlapping the cell, it is the cell's, and stays shown while the state comes. The
+        // goals are another cell's if they were asked in one, whether or not its state has come)
+        let mut retired = Vec::new();
         if let Some(ws) = &mut self.workspace
             && let Some(t) = &ws.theory
             && let Some(b) = t.blocks.iter().find(|b| b.start <= t.cursor && t.cursor <= b.end)
-            && let Some(cmd) = ws.output.as_ref().and_then(|o| o["command"]["start"].as_u64())
         {
-            let at = Self::local_offset(t, cmd as usize);
-            if at < b.start || at > b.end {
+            // (half-open ranges, in host offsets: a command ending where the cell starts is the
+            // one before it)
+            let elsewhere = |start: usize, end: Option<usize>| {
+                let start = Self::local_offset(t, start);
+                let end = end.map_or(start + 1, |e| Self::local_offset(t, e).max(start + 1));
+                !(start < b.end && b.start < end)
+            };
+            let command = ws.output.as_ref().and_then(|o| Some((o["command"]["start"].as_u64()? as usize, o["command"]["end"].as_u64().map(|e| e as usize))));
+            let output_elsewhere = command.is_some_and(|(s, e)| elsewhere(s, e));
+            let goals_elsewhere = [&ws.goals, &ws.goals_prev].iter().any(|q| q.cell.is_some_and(|(s, e)| elsewhere(s, Some(e))));
+            if output_elsewhere {
                 ws.output = None;
-                ws.goals.messages.clear();
-                ws.goals_prev.messages.clear();
+            }
+            if output_elsewhere || goals_elsewhere {
+                retired = ws.retire_goals();
+            }
+        }
+        if !retired.is_empty()
+            && let Some((machine, sid)) = self.workspace_ids()
+        {
+            for id in retired {
+                self.send(&machine, "cancel_query", json!({"session": sid, "query": id}), Pending::Plain);
             }
         }
         self.state_gen += 1;
@@ -3223,6 +3348,80 @@ pub fn message_key(m: &Value) -> u64 {
 }
 
 impl Workspace {
+    /// A goal query of the proof-state refresh
+    pub fn goal_slot(&self, slot: GoalSlot) -> &QueryState {
+        match slot {
+            GoalSlot::Current => &self.goals,
+            GoalSlot::Previous => &self.goals_prev,
+        }
+    }
+
+    pub fn goal_slot_mut(&mut self, slot: GoalSlot) -> &mut QueryState {
+        match slot {
+            GoalSlot::Current => &mut self.goals,
+            GoalSlot::Previous => &mut self.goals_prev,
+        }
+    }
+
+    /// The proof state is being refreshed: the goal shown is the last one checked
+    pub fn goals_updating(&self) -> bool {
+        self.goals.pending() || self.goals_prev.pending()
+    }
+
+    /// A goal query's reply (`messages` none: what is shown stays, as when it was canceled). The
+    /// goal is shown at once; the goal before waits for the goal of its refresh, so that what the
+    /// step changed is never said of goals of two refreshes
+    pub fn goal_replied(&mut self, slot: GoalSlot, status: String, messages: Option<Vec<Value>>) {
+        if slot == GoalSlot::Current && messages.is_some() && self.goals_prev.pending()
+            && self.goals.shown_round == self.goals_prev.shown_round
+        {
+            let previous = goals::Goals::parse(&self.goals_prev.messages);
+            let current = goals::Goals::parse(&self.goals.messages);
+            let has_goal = current.count.is_some() || current.nogoal || !current.facts.is_empty();
+            self.goals_prev.comparison_footprint = if has_goal && previous.count.is_some() {
+                goals::Goals::comparison_caption(&previous.keys(), &current.keys())
+            } else {
+                None
+            };
+        }
+        let q = self.goal_slot_mut(slot);
+        q.status = status;
+        if let Some(messages) = messages {
+            match slot {
+                GoalSlot::Current => {
+                    q.messages = messages;
+                    q.shown_round = q.round;
+                }
+                GoalSlot::Previous => q.held = Some(messages),
+            }
+        }
+        // A finished previous reply may still be held until the current goal arrives.
+        if !self.goals_updating() {
+            self.goals_prev.comparison_footprint = None;
+        }
+        self.settle_goals();
+    }
+
+    /// Show the goal before's held reply once the goal of its refresh is no longer awaited
+    fn settle_goals(&mut self) {
+        if self.goals_prev.round == self.goals.round && self.goals.pending() {
+            return;
+        }
+        if let Some(messages) = self.goals_prev.held.take() {
+            self.goals_prev.messages = messages;
+            self.goals_prev.shown_round = self.goals_prev.round;
+        }
+    }
+
+    /// The goals shown are another cell's or document's: none until the new ones come. The
+    /// queries still running, to cancel
+    pub fn retire_goals(&mut self) -> Vec<String> {
+        let running = [&self.goals, &self.goals_prev].into_iter().filter(|q| q.pending()).filter_map(|q| q.id.clone()).collect();
+        self.goals.retire();
+        self.goals_prev.retire();
+        running
+    }
+
     /// Where Lean's Search asks Loogle: `public`, `local` or `off`, as the settings say (C17e)
     pub fn loogle_source(&self) -> String {
         crate::settings::loogle().as_str().to_string()
@@ -4110,6 +4309,8 @@ impl App {
                 let types = if ws.show_types { "true" } else { "false" };
                 // (the state before only to say what the step changed, when that is shown)
                 let prev = t.prover.commands.iter().position(|c| c.start <= offset && offset < c.end).and_then(|i| i.checked_sub(1)).map(|i| t.prover.commands[i].end.saturating_sub(1)).filter(|_| self.shell.settings.proof_state.show_changes);
+                // (the cell the goals are asked in: they are shown only while the caret is in it)
+                let cell = t.blocks.iter().find(|b| b.start <= t.cursor && t.cursor <= b.end).map(|b| (Self::host_offset(t, b.start), Self::host_offset(t, b.end)));
                 let running: Vec<(String, &'static str)> = [(&ws.goals, "deductum_goals"), (&ws.goals_prev, "goals_prev")]
                     .into_iter()
                     .filter(|(q, _)| matches!(q.status.as_str(), "waiting" | "running"))
@@ -4134,16 +4335,31 @@ impl App {
                 for (id, _) in &running {
                     self.send(&machine, "cancel_query", json!({"session": sid, "query": id}), Pending::Plain);
                 }
-                for tag in ["deductum_goals", "goals_prev"] {
-                    let at = if tag == "goals_prev" { prev } else { Some(offset) };
-                    if let Some(at) = at {
-                        self.send(&machine, "query", json!({"session": sid, "path": path, "offset": at, "revision": rev, "operation": "deductum_goals", "args": [margin.to_string(), types]}), Pending::Query(tag));
+                // Both asked again in this refresh: what is shown stays (said to be updating)
+                // until the replies, and replies to what was asked before are not taken for them
+                for slot in [GoalSlot::Current, GoalSlot::Previous] {
+                    let at = if slot == GoalSlot::Previous { prev } else { Some(offset) };
+                    if let Some(ws) = &mut self.workspace {
+                        ws.goal_slot_mut(slot).ask(generation, cell);
                     }
-                }
-                if prev.is_none()
-                    && let Some(ws) = &mut self.workspace
-                {
-                    ws.goals_prev = QueryState { operation: "deductum_goals", ..Default::default() };
+                    let Some(at) = at else {
+                        // (no command before the caret's: nothing to compare)
+                        if let Some(ws) = &mut self.workspace {
+                            ws.goal_replied(slot, "finished".into(), Some(Vec::new()));
+                        }
+                        continue;
+                    };
+                    let origin = GoalRequest { slot, session: sid.clone(), path: path.clone() };
+                    let request = self.send(&machine, "query", json!({"session": sid, "path": path, "offset": at, "revision": rev, "operation": "deductum_goals", "args": [margin.to_string(), types]}), Pending::Goal(origin));
+                    let sent = self.pending.contains_key(&request);
+                    if let Some(ws) = &mut self.workspace {
+                        ws.goal_slot_mut(slot).request = request;
+                        // (not sent, as with the machine gone: nothing is coming, and what is
+                        // shown stays)
+                        if !sent {
+                            ws.goal_replied(slot, "failed".into(), None);
+                        }
+                    }
                 }
             }
             Message::ToolSetting(tool, key, value) => {
