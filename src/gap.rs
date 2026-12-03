@@ -12,6 +12,23 @@ use cosmic::iced::advanced::widget::{self, Operation, Tree, Widget};
 use cosmic::iced::advanced::{Clipboard, Shell, mouse, overlay};
 use cosmic::iced::{Element, Event, Length, Rectangle, Size, Vector};
 
+/// Measure a caption under the same width and font constraints without exposing its old text.
+pub struct Footprint<'a, M, T, R>(pub Element<'a, M, T, R>);
+
+impl<M, T, R: renderer::Renderer> Widget<M, T, R> for Footprint<'_, M, T, R> {
+    fn size(&self) -> Size<Length> {
+        self.0.as_widget().size()
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, renderer: &R, limits: &layout::Limits) -> layout::Node {
+        let mut state = Tree::new(&self.0);
+        let measured = self.0.as_widget_mut().layout(&mut state, renderer, limits);
+        layout::Node::new(measured.size())
+    }
+
+    fn draw(&self, _: &Tree, _: &mut R, _: &T, _: &renderer::Style, _: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {}
+}
+
 pub struct Gap<'a, Message, Theme, Renderer> {
     editor: Element<'a, Message, Theme, Renderer>,
     inset: Element<'a, Message, Theme, Renderer>,

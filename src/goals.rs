@@ -48,6 +48,22 @@ pub struct Goals {
 }
 
 impl Goals {
+    pub fn keys(&self) -> Vec<String> {
+        self.subgoals.iter().map(Subgoal::key).collect()
+    }
+
+    /// The comparison caption used for both display and measuring its pending replacement.
+    pub fn comparison_caption(before: &[String], now: &[String]) -> Option<String> {
+        let solved = before.iter().filter(|k| !now.contains(k)).count();
+        let added = now.iter().filter(|k| !before.contains(k)).count();
+        match (solved, added) {
+            (0, 0) => None,
+            (0, n) => Some(format!("by this step: {n} new")),
+            (n, 0) => Some(format!("by this step: {n} solved")),
+            (s, n) => Some(format!("by this step: {s} solved, {n} new")),
+        }
+    }
+
     pub fn parse(messages: &[Value]) -> Goals {
         let mut g = Goals::default();
         for m in messages {

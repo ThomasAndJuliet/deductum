@@ -641,6 +641,8 @@ pub struct QueryState {
     /// The goal before's reply, held until the goal of its refresh has come too, so that a new
     /// "by this step" is never against an older goal (the goal itself is never held)
     pub held: Option<Vec<Value>>,
+    /// Last visible comparison, measured while its replacement is pending.
+    pub comparison_footprint: Option<String>,
     /// The cell (host offsets) the goal was asked in: shown only while the caret is in it
     pub cell: Option<(usize, usize)>,
 }
@@ -3370,6 +3372,18 @@ impl Workspace {
     /// goal is shown at once; the goal before waits for the goal of its refresh, so that what the
     /// step changed is never said of goals of two refreshes
     pub fn goal_replied(&mut self, slot: GoalSlot, status: String, messages: Option<Vec<Value>>) {
+        if slot == GoalSlot::Current && messages.is_some() && self.goals_prev.pending()
+            && self.goals.shown_round == self.goals_prev.shown_round
+        {
+            let previous = goals::Goals::parse(&self.goals_prev.messages);
+            let current = goals::Goals::parse(&self.goals.messages);
+            let has_goal = current.count.is_some() || current.nogoal || !current.facts.is_empty();
+            self.goals_prev.comparison_footprint = if has_goal && previous.count.is_some() {
+                goals::Goals::comparison_caption(&previous.keys(), &current.keys())
+            } else {
+                None
+            };
+        }
         let q = self.goal_slot_mut(slot);
         q.status = status;
         if let Some(messages) = messages {
@@ -3380,6 +3394,9 @@ impl Workspace {
                 }
                 GoalSlot::Previous => q.held = Some(messages),
             }
+        }
+        if !self.goals_prev.pending() {
+            self.goals_prev.comparison_footprint = None;
         }
         self.settle_goals();
     }
