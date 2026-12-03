@@ -4015,7 +4015,7 @@ fn state_body_of<'a>(ws: &'a Workspace, table: &dyn super::codec::Symbols, on: &
     let line: Element<'a, Message> = super::gap::HeadingLine::new(heading_of(Length::Shrink).into(), whole.into(), heading_of(Length::Shrink).into(), compact.into(), sp.space_s as f32).status(updating).into();
     let caption = if have_parts && compared {
         super::goals::Goals::comparison_caption(&before, &g.keys()).map(|s| (s, true))
-    } else if have_parts && super::settings::show_changes() && ws.goals_prev.pending() && ws.goals.shown_round != ws.goals_prev.shown_round {
+    } else if have_parts && super::settings::show_changes() && ws.goals_updating() && ws.goals.shown_round != ws.goals_prev.shown_round {
         ws.goals_prev.comparison_footprint.clone().map(|s| (s, false))
     } else {
         None

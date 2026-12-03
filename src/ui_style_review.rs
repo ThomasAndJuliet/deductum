@@ -223,6 +223,15 @@ fn leaving_before_first_state_reply_retires_the_pending_goal() {
 
 #[tokio::test]
 async fn comparison_row_keeps_goal_position_until_both_refresh_replies() {
+    check_comparison_layout(false).await;
+}
+
+#[tokio::test]
+async fn comparison_row_survives_overlapping_refreshes_with_previous_reply_first() {
+    check_comparison_layout(true).await;
+}
+
+async fn check_comparison_layout(overlap: bool) {
     use cosmic::iced::futures::StreamExt;
     use cosmic::widget::text_editor::{Action, Motion};
 
@@ -287,10 +296,27 @@ async fn comparison_row_keeps_goal_position_until_both_refresh_replies() {
     let during = goal_card(&mut h, &app).expect("goal while previous result is pending");
     assert_eq!(during, before, "comparison row moved the goal while waiting");
 
-    let _ = app.on_link("local".into(), super::link::Event::Line(json!({"id":previous["id"],"ok":true,"query":"refreshed-previous"})));
+    let (final_round, last_current, last_previous) = if overlap {
+        let _ = app.update(Message::BlockAction(Action::Move(Motion::Left)));
+        assert_ne!(app.state_gen, round);
+        let (_, current, previous) = request_goal(&mut app, &mut sent);
+        (app.state_gen, Some(current), previous.expect("replacement refresh has a comparison"))
+    } else {
+        (round, None, previous)
+    };
+    let _ = app.on_link("local".into(), super::link::Event::Line(json!({"id":last_previous["id"],"ok":true,"query":"refreshed-previous"})));
     let _ = app.on_event("local".into(), json!({"event":"query","session":"s1","id":"refreshed-previous","status":"finished",
         "messages":super::prover::lean::demo::goal_parts(&[("", &[], "PreviousGoal"), ("", &[], "OlderGoal")])}));
-    assert_eq!(app.workspace.as_ref().unwrap().goals_prev.shown_round, round);
+    if let Some(current) = last_current {
+        assert!(app.workspace.as_ref().unwrap().goals_prev.held.is_some());
+        h.frame(&app);
+        assert!(text_in(&mut h, &app).iter().all(|s| !s.contains("by this step")));
+        assert_eq!(goal_card(&mut h, &app), Some(before), "a held previous reply moved the goal");
+        let _ = app.on_link("local".into(), super::link::Event::Line(json!({"id":current["id"],"ok":true,"query":"latest-current"})));
+        let _ = app.on_event("local".into(), json!({"event":"query","session":"s1","id":"latest-current","status":"finished",
+            "messages":super::prover::lean::demo::goal_parts(&[("", &[], "LatestGoal")])}));
+    }
+    assert_eq!(app.workspace.as_ref().unwrap().goals_prev.shown_round, final_round);
     h.frame(&app);
     assert!(text_in(&mut h, &app).iter().any(|s| s.contains("by this step: 2 solved, 1 new")));
     let after = goal_card(&mut h, &app).expect("goal after both replies");

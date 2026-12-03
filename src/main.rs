@@ -3395,7 +3395,8 @@ impl Workspace {
                 GoalSlot::Previous => q.held = Some(messages),
             }
         }
-        if !self.goals_prev.pending() {
+        // A finished previous reply may still be held until the current goal arrives.
+        if !self.goals_updating() {
             self.goals_prev.comparison_footprint = None;
         }
         self.settle_goals();
