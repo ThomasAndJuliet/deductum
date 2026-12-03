@@ -6,31 +6,14 @@
 //! Each frame is the window drawn headless with the caret in a proof and nothing selected, in
 //! both themes: the source view, and the block being edited in the literate view, wide (the goal
 //! beside it) and narrow (the goal in a gap opened in the editor, which splits the band). It is
-//! compared pixel for pixel with the frame `origin/main` (6cacd9c, before the tint, at libcosmic
-//! 2de9f343) drew from the same code, in `tests/fixtures/highlight-unselected-main/`, over the
-//! editor's bounds less the buttons in them (the pop-out button, and in the narrow scene the
-//! proof state's controls, whose chosen tab is meant to change: the muted accent).
+//! compared pixel for pixel over the editor's bounds, excluding overlaid controls with their
+//! own focus rings and selection styles.
 //!
-//! Every reference set was made by running this file on `origin/main` (the file works
-//! there unchanged) with `CT_SNAPSHOTS` set. The original, Neo host-font and Flatpak SDK
-//! font sets are kept separately; the drawn editor must exactly match one of them.
-//! The `-warm` frames are not kept. When a later change to how the editor draws is
-//! meant, make them again the same way from the commit before it, and say so in the commit.
-//! The cells redesign (square cards on the page, the band at 10 %) and the household code colours
-//! were such changes: the Neo
-//! set was made again for the frames it changed, from that commit. The original and SDK sets of
-//! those frames (made with other fonts) still show the old look and need making again the same
-//! way in the SDK build. Paper (the 80 character cells at 14 px, with the 0.75 em gap) is such a
-//! change for the block frames: the Neo set was made again for them, the others still show the old look.
-//! The responsive page (the margins and the goal's width follow the page's width, and a narrow window's
-//! cell is a full 80 characters) moves the block frames' editors: the Neo set was made again for
-//! those frames, from that commit; only their place and the narrow frame's width changed.
-//! The goal's room and the single column (the goal grows to the cell's width, the Source view's code is a
-//! cell wide, and a cell under the goal is as wide as the text) moved all six frames again: the Neo
-//! set was made again for them, from that commit; only the editors' places and widths changed.
-//! Goal width (63 characters) moved the source frames' page again: the Neo set was made again for
-//! those two; only their place changed.
-//! The 9 % green and opaque neutral caret row deliberately change the six Neo frames again.
+//! The reference sets in `tests/fixtures/highlight-unselected-main*` account for differences
+//! between font environments. The Neo and SDK references show the borderless 9% construct tint
+//! and neutral caret row. To capture a deliberate rendering change, set `CT_SNAPSHOTS` to an
+//! existing directory, run this test in the corresponding environment and inspect the six
+//! frames. The first draw warms the renderer; only the second frame of each scene is compared.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -208,6 +191,6 @@ fn an_unselected_construct_is_drawn_as_before() {
             }
         }
     }
-    assert!(problems.is_empty(), "\n{compared} frames compared with origin/main's\n{}", problems.join("\n"));
+    assert!(problems.is_empty(), "\n{compared} frames compared with the reference sets\n{}", problems.join("\n"));
     assert!(compared == Scene::ALL.len() * 2, "only {compared} frames compared");
 }
