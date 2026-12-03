@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The selection tint changes how a selection is drawn and nothing else: with nothing selected,
-//! an editor with the construct's band in it draws exactly the pixels it drew before (household-ui
-//! TESTING.md section 5, step 3: the guard against a change nobody asked for). The band lies over
-//! the construct's text, tinting it, as it did; only a selection lies over the band.
+//! The unselected editor's construct band, neutral caret row and syntax as rendered in both
+//! themes. The bands lie beneath the text; a selection lies above them.
 //!
 //! Each frame is the window drawn headless with the caret in a proof and nothing selected, in
 //! both themes: the source view, and the block being edited in the literate view, wide (the goal
@@ -32,6 +30,7 @@
 //! set was made again for them, from that commit; only the editors' places and widths changed.
 //! Goal width (63 characters) moved the source frames' page again: the Neo set was made again for
 //! those two; only their place changed.
+//! The 9 % green and opaque neutral caret row deliberately change the six Neo frames again.
 
 use std::collections::HashMap;
 use std::path::Path;

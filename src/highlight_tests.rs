@@ -480,8 +480,20 @@ impl Scene {
         let (mut ink, mut strays) = (0usize, 0usize);
         let (mut furthest, mut furthest_at) = (tint, 0.0f32);
         let mut worst = (0.0f32, (0, 0), [0.0; 3]);
+        // The opaque caret row can occupy less than five percent of a large selection; it is
+        // still background, including the antialiased boundary against the ordinary page.
+        let caret = v_of(super::tones::caret_line(&self.theme.theme));
+        let band = v_of(super::tones::over(super::tones::band(&self.theme.theme), super::view::page_color(&self.theme.theme)));
+        // A fractional row boundary may cover only one pixel row, too little to be among the
+        // frame's common backgrounds. A colour spanning most of that row is not glyph ink.
+        let mut rows = HashMap::<(u32, [u8; 3]), usize>::new();
+        for (_, y, pixel) in self.before.pixels(self.region) {
+            *rows.entry((y, [pixel[0] as u8, pixel[1] as u8, pixel[2] as u8])).or_default() += 1;
+        }
+        let row_width = (self.region.2 - self.region.0) as usize;
         for (x, y, u) in self.before.pixels(self.region) {
-            if dist(u, self.beneath) <= 12.0 || backgrounds.iter().any(|background| dist(u, *background) <= 12.0) {
+            let flat_row = rows.get(&(y, [u[0] as u8, u[1] as u8, u[2] as u8])).copied().unwrap_or(0) * 2 > row_width;
+            if flat_row || dist(u, self.beneath) <= 12.0 || off_segment(u, self.beneath, caret) <= 3.0 || off_segment(u, self.beneath, band) <= 3.0 || backgrounds.iter().any(|background| dist(u, *background) <= 12.0) {
                 continue;
             }
             ink += 1;

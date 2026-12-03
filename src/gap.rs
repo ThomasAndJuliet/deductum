@@ -96,11 +96,8 @@ where
             Some(p) if p.y >= editor.y + at => mouse::Cursor::Unavailable,
             _ => c,
         };
-        // The construct's band, over the text (where the gap opens in it, its lower part moves
-        // down), and under a selection: in a layer of its own made inside the editor's, after the
-        // layer that takes the editor's background and text and before those the editor makes
-        // for its selection (layers are drawn in the order they are made), so a selection, which
-        // libcosmic draws opaque in layers of its own, lies over the band
+        // Draw the bands before the transparent editor, under its syntax and selection. Where
+        // the gap opens inside a band its lower portion moves down with the editor.
         let reach = self.reach;
         // (the layers reach left too, as the bands do)
         let wide = |r: Rectangle| Rectangle { x: r.x - reach, width: r.width + reach, ..r };
@@ -111,9 +108,7 @@ where
                 let (y0, y1) = if below { (editor.y + from.max(at) + gap, editor.y + to.max(at) + gap) } else { (editor.y + from.min(at), editor.y + to.min(at)) };
                 if y1 > y0 {
                     let bounds = wide(Rectangle { y: y0, height: y1 - y0, ..editor });
-                    r.with_layer(bounds, |r| {
-                        r.fill_quad(renderer::Quad { bounds, ..Default::default() }, cosmic::iced::Background::Color(*color));
-                    });
+                    r.fill_quad(renderer::Quad { bounds, ..Default::default() }, cosmic::iced::Background::Color(*color));
                 }
             }
         };

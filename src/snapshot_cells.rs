@@ -271,20 +271,35 @@ fn luminance(c: Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
-/// The construct the goal is for is banded with the accent at 10 % over the page; a selection of
+/// The construct is banded at 9 % over the page; a selection of
 /// the user's, over the band, is the 32 % tint computed over the band, a step darker
 #[test]
-fn the_construct_band_is_the_ten_percent_tint_and_a_selection_is_darker_over_it() {
+fn the_construct_band_is_the_nine_percent_tint_and_a_selection_is_darker_over_it() {
     let t = crate::tones::light_for_tests();
     let page = super::view::page_color(&t);
     let band = super::tones::over(super::tones::band(&t), page);
-    assert_eq!(super::tones::band(&t).a, 0.10);
+    assert_eq!(super::tones::band(&t).a, 0.09);
     let caret = band_frame(&band_app(false), "band-probe");
-    assert!(count(&caret, band) > 3000, "the band is not {} (10 % of the accent over the page)", hex(band));
+    assert!(count(&caret, band) > 3000, "the band is not {}", hex(band));
     let selected = band_frame(&band_app(true), "band-probe");
     let tint_over_band = super::tones::tint(&t, band);
     assert!(count(&selected, tint_over_band) > 300, "the selection over the band is not the tint over the band, {}", hex(tint_over_band));
     assert!(luminance(tint_over_band) < luminance(band), "{} is not darker than the band {}", hex(tint_over_band), hex(band));
+}
+
+#[test]
+fn highlight_colours_match_the_selected_dark_and_light_design() {
+    for (theme, green, row) in [
+        (crate::tones::light_for_tests(), "#00833c", "#d8d8d8"),
+        (cosmic::Theme::dark(), "#20e277", "#353535"),
+    ] {
+        let band = super::tones::band(&theme);
+        assert_eq!(band.a, 0.09);
+        assert_eq!(hex(Color { a: 1.0, ..band }), green);
+        let caret = super::tones::caret_line(&theme);
+        assert_eq!(caret.a, 1.0);
+        assert_eq!(hex(caret), row);
+    }
 }
 
 /// A failed cell's message is inside its card: under the code, in the muted status colour, enclosed
@@ -386,16 +401,14 @@ fn the_band_runs_edge_to_edge_inside_the_card() {
     assert!((super::view::code_padding().left - 10.5).abs() < 1e-3, "{}", super::view::code_padding().left);
 }
 
-/// The caret's line is COSMIC's grey hover wash: over the band where the line is in the construct,
-/// darker than the band, and over the page outside it; edge to edge as the band is
+/// The caret line is an opaque neutral row, independent of the construct band.
 #[test]
-fn the_caret_line_is_the_grey_wash_over_the_band_or_the_page() {
+fn the_caret_line_is_neutral_over_the_band_or_the_page() {
     let t = crate::tones::light_for_tests();
     let page = super::view::page_color(&t);
     let band = super::tones::over(super::tones::band(&t), page);
     let wash = super::tones::caret_line(&t);
-    assert_eq!(hex(Color { a: 1.0, ..wash }), "#636363");
-    assert!((wash.a - 0.2).abs() < 0.01, "COSMIC's hover wash is 20 %, not {}", wash.a);
+    assert_eq!(wash.a, 1.0, "caret row is opaque");
     let (frame, editor) = caret_frame(6);
     let on_band = super::tones::over(wash, band);
     for dx in [1.0, 0.0, editor.width - 1.0] {
@@ -457,7 +470,6 @@ fn isabelle_tokens_are_drawn_in_the_household_colours() {
     ] {
         let frame = class_frame(sem);
         let want = Color::from_rgb8((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-        // (the caret's line has COSMIC's grey wash over it, so its stems are a little off the colour)
         // (text is anti-aliased and its gamma darkens it a little: the pixels within 16 units of
         // the colour in each channel are the stems of the capitals; no other class's colour is
         // that near, and the page and the cell's strip are not)
