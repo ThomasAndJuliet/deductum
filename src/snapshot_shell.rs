@@ -1671,12 +1671,12 @@ mod agent {
         // this computer: no --host
         assert_eq!(
             ag::command(&ctx(None), Tool::Claude, "deductum-s1-7", PROMPT),
-            ["cosmic-term", "--new-thread", "/home/twright/Proofs/Timed Circus", "--agent", "claude", "--prompt", PROMPT, "--env", "DEDUCTUM_AGENT_ID=deductum-s1-7"]
+            ["praetorium", "--new-thread", "/home/twright/Proofs/Timed Circus", "--agent", "claude", "--prompt", PROMPT, "--env", "DEDUCTUM_AGENT_ID=deductum-s1-7"]
         );
         // neo, by its alias, with Codex
         assert_eq!(
             ag::command(&ctx(Some("twright@neo")), Tool::Codex, "deductum-s1-8", PROMPT),
-            ["cosmic-term", "--new-thread", "/home/twright/Proofs/Timed Circus", "--host", "twright@neo", "--agent", "codex", "--prompt", PROMPT, "--env", "DEDUCTUM_AGENT_ID=deductum-s1-8"]
+            ["praetorium", "--new-thread", "/home/twright/Proofs/Timed Circus", "--host", "twright@neo", "--agent", "codex", "--prompt", PROMPT, "--env", "DEDUCTUM_AGENT_ID=deductum-s1-8"]
         );
         // the prompt stays one argument, whole, through the host's shell
         let args = ag::launch_args(&ag::command(&ctx(None), Tool::Claude, "i", PROMPT));
@@ -1758,7 +1758,7 @@ mod agent {
         std::fs::write(&flatpak, script("com.system76.CosmicTerm")).unwrap();
         let out = run(&command);
         assert_eq!(out.status.code(), Some(126));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("dev.twright.CosmicTermAgents"), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(String::from_utf8_lossy(&out.stderr).contains("dev.twright.Praetorium"), "{}", String::from_utf8_lossy(&out.stderr));
         assert!(!record.exists(), "nothing was started");
         let _ = std::fs::remove_dir_all(&dir);
     }

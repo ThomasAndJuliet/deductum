@@ -11,6 +11,14 @@ import deductum_mcp as M  # noqa: E402
 TEXT = "theory T imports Main begin\nlemma foo: \"a = a\"\n  sorry\nend\n"
 
 
+class TerminalLocationTests(unittest.TestCase):
+    def test_tab_uses_new_name_and_falls_back_to_old(self):
+        for env, expected in [({"PRAETORIUM_TAB": "new", "COSMIC_TERM_TAB": "old"}, "new"),
+                              ({"COSMIC_TERM_TAB": "old"}, "old"), ({}, None)]:
+            with self.subTest(env=env), mock.patch.dict(os.environ, env, clear=True):
+                self.assertEqual(M.location_from_env().get("tab"), expected)
+
+
 class FakeClient:
     """Stands in for H.SyncClient: records requests, answers from a canned session"""
 

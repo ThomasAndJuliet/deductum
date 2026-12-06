@@ -4,7 +4,7 @@
 //! agent may edit and which AI tool it is; "Open agent session" then grants that scope to an id
 //! Deductum gives the agent (`deductum-<session>-<n>`, passed as `DEDUCTUM_AGENT_ID`, which the
 //! MCP adapter already reads as the agent's identity) and runs
-//! `cosmic-term --new-thread <folder> [--host <machine>] --agent <tool> --prompt <context>
+//! `praetorium --new-thread <folder> [--host <machine>] --agent <tool> --prompt <context>
 //! --env DEDUCTUM_AGENT_ID=<id>` (Terminal Agents' draft PR #183) on the host system, as the
 //! folder, Zed and terminal openers are. Not in the Windows build.
 
@@ -187,10 +187,10 @@ pub fn prompt(ctx: &Context, rights: Rights) -> String {
     lines.join("\n")
 }
 
-/// The command: what `cosmic-term` is given, the program first. `--host` is left out for this
+/// The command: what `praetorium` is given, the program first. `--host` is left out for this
 /// computer
 pub fn command(ctx: &Context, tool: Tool, id: &str, prompt: &str) -> Vec<String> {
-    let mut args = vec!["cosmic-term".to_string(), "--new-thread".to_string(), ctx.folder.clone()];
+    let mut args = vec!["praetorium".to_string(), "--new-thread".to_string(), ctx.folder.clone()];
     if let Some(host) = &ctx.host {
         args.push("--host".into());
         args.push(host.clone());
@@ -199,26 +199,29 @@ pub fn command(ctx: &Context, tool: Tool, id: &str, prompt: &str) -> Vec<String>
     args
 }
 
-/// What runs on the host to start `command`'s program: Terminal Agents' Flatpak, else a
-/// `cosmic-term` on the path that knows `--new-thread` (a stock COSMIC Terminal has that name too
-/// and does not), and a plain error if there is neither. It asks `flatpak list` and leaves the
-/// branch to `flatpak run`, as `flatpak info` refuses an app with several branches installed
+/// Launch Praetorium, retaining the old names during the rename transition.
+/// `flatpak list` handles installations with multiple branches.
 const LAUNCH: &str = r#"shift
 found=
-if flatpak list --app --columns=application 2>/dev/null | grep -qx dev.twright.CosmicTermAgents; then
-  found=1
-  if flatpak run dev.twright.CosmicTermAgents --help 2>&1 | grep -q -e --new-thread; then
-    exec setsid -f flatpak run dev.twright.CosmicTermAgents "$@"
+# COMPAT(praetorium-rename): remove the old Flatpak ID and binary after transition.
+for name in new old; do
+  if [ "$name" = new ]; then app=dev.twright.Praetorium; binary=praetorium
+  else app=dev.twright.CosmicTermAgents; binary=cosmic-term; fi
+  if flatpak list --app --columns=application 2>/dev/null | grep -qx "$app"; then
+    found=1
+    if flatpak run "$app" --help 2>&1 | grep -q -e --new-thread; then
+      exec setsid -f flatpak run "$app" "$@"
+    fi
   fi
-fi
-if command -v cosmic-term >/dev/null 2>&1; then
-  found=1
-  if cosmic-term --help 2>&1 | grep -q -e --new-thread; then
-    exec setsid -f cosmic-term "$@"
+  if command -v "$binary" >/dev/null 2>&1; then
+    found=1
+    if "$binary" --help 2>&1 | grep -q -e --new-thread; then
+      exec setsid -f "$binary" "$@"
+    fi
   fi
-fi
-if [ -n "$found" ]; then echo "No Terminal Agents on this computer knows --new-thread: install or update dev.twright.CosmicTermAgents" >&2; exit 126; fi
-echo "Terminal Agents (dev.twright.CosmicTermAgents) is not installed on this computer" >&2
+done
+if [ -n "$found" ]; then echo "No Praetorium installation on this computer knows --new-thread: install or update dev.twright.Praetorium" >&2; exit 126; fi
+echo "Praetorium (dev.twright.Praetorium) is not installed on this computer" >&2
 exit 127"#;
 
 /// The arguments the host's shell is given: the script, then the command's arguments as they are
