@@ -118,8 +118,10 @@ def location_from_env() -> Dict[str, str]:
     loc = {"machine": socket.gethostname()}
     if os.environ.get("ZELLIJ_SESSION_NAME"):
         loc["zellij"] = os.environ["ZELLIJ_SESSION_NAME"]
-    if os.environ.get("COSMIC_TERM_TAB"):
-        loc["tab"] = os.environ["COSMIC_TERM_TAB"]
+    # COMPAT(praetorium-rename): older terminal sessions use COSMIC_TERM_TAB.
+    tab = os.environ.get("PRAETORIUM_TAB") or os.environ.get("COSMIC_TERM_TAB")
+    if tab:
+        loc["tab"] = tab
     loc["cwd"] = os.getcwd()
     return loc
 

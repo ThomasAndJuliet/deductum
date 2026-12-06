@@ -231,7 +231,7 @@ the backend jar with the runtime's `isabelle scala_build`.
   - `isabelle_human_view` gives where the human is, the selection and the proof around the caret. `isabelle_show` offers the human a place, or goes there if they follow the agent.
   - `isabelle_add_note` leaves a note on lines. It moves with edits and shows under its block; the human replies or resolves, and the reply reaches the agent as a notice.
 - **Files.** The folder is relisted every 5 s and the app is told when theories appear or disappear. The sidebar groups theories by folder, drops a shared name prefix, shows status as a dot, and gets a filter for large folders. The left sidebar starts hidden.
-- **Header.** Open the session's folder in Files, Zed or a terminal (Terminal Agents, else the plain cosmic-term, else any), over sshfs or ssh for remote sessions.
+- **Header.** Open the session's folder in Files, Zed or a terminal (Praetorium, else the older Terminal Agents or plain cosmic-term, else any), over sshfs or ssh for remote sessions.
 - **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V work in every vim mode. Copy writes Isabelle source, with symbols as escapes.
 
 - **Adding and removing blocks.** Under the selected block, and at the end of the theory, are + Text, + Section and + Lemma (and Delete for the selected block). `dd` in vim block navigation deletes it. A new block opens for editing, and each insert or delete is one undo step. Until the prover has seen new text, `theory::blocks` splits it where a theory-level command starts a line, so a new block is a block at once.

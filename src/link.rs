@@ -79,9 +79,10 @@ pub fn targets() -> Vec<(String, Target)> {
         }
     }
     // In a Flatpak, XDG_CONFIG_HOME is the app's own; Terminal Agents' is under the real one
-    let path = [home().join(".config"), config_dir()]
+    // COMPAT(praetorium-rename): retain the old cosmic-config ID during transition.
+    let path = ["dev.twright.Praetorium", "dev.twright.CosmicTermAgents"]
         .into_iter()
-        .map(|d| d.join("cosmic/dev.twright.CosmicTermAgents/v1/machines"))
+        .flat_map(|id| [home().join(".config"), config_dir()].map(move |d| d.join("cosmic").join(id).join("v1/machines")))
         .find(|p| p.is_file())
         .unwrap_or_default();
     // (keys as Terminal Agents writes them: a machine id, `(0)`, or a bare number)
@@ -107,7 +108,9 @@ pub fn targets() -> Vec<(String, Target)> {
     if out.len() == 1 {
         // No machines registered here: the fleet's, as the Terminal Agents mount helper lists them
         // (`NAME  ssh DESTINATION  MOUNT  STATUS`)
-        let helper = home().join(".config/cosmic-term-agents/ct-mount");
+        // COMPAT(praetorium-rename): household-mount retains its helper name.
+        let helper = [".config/praetorium/ct-mount", ".config/cosmic-term-agents/ct-mount"]
+            .into_iter().map(|p| home().join(p)).find(|p| p.is_file()).unwrap_or_default();
         if let Ok(output) = std::process::Command::new(&helper).arg("--list").output() {
             for line in String::from_utf8_lossy(&output.stdout).lines() {
                 let fields: Vec<&str> = line.split('\t').collect();
@@ -546,7 +549,9 @@ async fn open_folder_unix(opener: Opener, target: Target, folder: String) -> Res
     let script = match (opener, &target.destination) {
         (Opener::Files, None) => format!("exec xdg-open {}", quote(&folder)),
         (Opener::Files, Some(_)) => format!(
-            "m=$(\"$HOME/.config/cosmic-term-agents/ct-mount\" {} | tail -n 1) && [ -d \"$m\" ] || {{ echo \"cannot mount {}: $m\" >&2; exit 1; }}\n\
+            "helper=\"$HOME/.config/praetorium/ct-mount\"\n\
+             [ -f \"$helper\" ] || helper=\"$HOME/.config/cosmic-term-agents/ct-mount\"\n\
+             m=$(\"$helper\" {} | tail -n 1) && [ -d \"$m\" ] || {{ echo \"cannot mount {}: $m\" >&2; exit 1; }}\n\
              exec xdg-open \"$m\"{}",
             quote(&target.key),
             target.key,
@@ -568,7 +573,7 @@ async fn open_folder_unix(opener: Opener, target: Target, folder: String) -> Res
             )
         }
         (Opener::Terminal, dest) => {
-            // Terminal Agents if it is installed, else the plain cosmic-term, else any terminal
+            // COMPAT(praetorium-rename): retain old launchers during transition.
             let (dir, command) = match dest {
                 None => (quote(&folder), String::new()),
                 Some(dest) => (
@@ -577,7 +582,9 @@ async fn open_folder_unix(opener: Opener, target: Target, folder: String) -> Res
                 ),
             };
             format!(
-                "if flatpak info dev.twright.CosmicTermAgents >/dev/null 2>&1; then exec setsid -f flatpak run dev.twright.CosmicTermAgents -w {dir}{command}\n\
+                "if flatpak list --app --columns=application 2>/dev/null | grep -qx dev.twright.Praetorium; then exec setsid -f flatpak run dev.twright.Praetorium -w {dir}{command}\n\
+                 elif command -v praetorium >/dev/null 2>&1; then exec setsid -f praetorium -w {dir}{command}\n\
+                 elif flatpak list --app --columns=application 2>/dev/null | grep -qx dev.twright.CosmicTermAgents; then exec setsid -f flatpak run dev.twright.CosmicTermAgents -w {dir}{command}\n\
                  elif command -v cosmic-term >/dev/null 2>&1; then exec setsid -f cosmic-term -w {dir}{command}\n\
                  else cd {dir} && exec setsid -f xdg-terminal-exec{command_plain}; fi",
                 command_plain = command.strip_prefix(" -e").unwrap_or("")

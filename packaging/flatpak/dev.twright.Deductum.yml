@@ -11,6 +11,11 @@ finish-args:
 - --device=dri
 - --talk-name=org.freedesktop.Flatpak
 - --filesystem=home:ro
+- --filesystem=xdg-config/praetorium:ro
+# COMPAT(praetorium-rename): household-mount may still be in the old directory.
+- --filesystem=xdg-config/cosmic-term-agents:ro
+- --filesystem=xdg-config/cosmic/dev.twright.Praetorium:ro
+# COMPAT(praetorium-rename): retain the old grant while installations transition.
 - --filesystem=xdg-config/cosmic/dev.twright.CosmicTermAgents:ro
 - --filesystem=xdg-config/cosmic/com.system76.CosmicTheme.Mode:ro
 - --filesystem=xdg-config/cosmic/com.system76.CosmicTheme.Dark:ro
